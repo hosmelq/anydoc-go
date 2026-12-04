@@ -1,0 +1,32 @@
+[tasks.bench]
+description = "Compares the library's conversion times with native anydoc's and prints a Markdown table."
+dir = "bench"
+env = { CARGO_TARGET_DIR = "native/target" }
+run = [
+  "cargo build --locked --release --manifest-path native/Cargo.toml",
+  "go run . -native native/target/release/anydoc-native",
+]
+
+[tasks.parity]
+description = "Checks that the library's Markdown, document model, and format detection match native anydoc's."
+dir = "bench"
+env = { ANYDOC_NATIVE = "{{config_root}}/bench/native/target/release/anydoc-native", CARGO_TARGET_DIR = "native/target" }
+run = [
+  "cargo build --locked --release --manifest-path native/Cargo.toml",
+  "go test -count=1 -run Parity .",
+]
+
+[tasks.wasm]
+description = "Builds the embedded WebAssembly module from the Rust shim in wasm/."
+dir = "wasm"
+env = { CARGO_TARGET_DIR = "target" }
+run = [
+  'RUSTFLAGS="-C target-feature=+simd128 --remap-path-prefix=$CARGO_HOME=/cargo --remap-path-prefix=$RUSTUP_HOME=/rustup --remap-path-prefix=$PWD=/anydoc-go" cargo build --locked --release --target wasm32-wasip1',
+  "cp target/wasm32-wasip1/release/anydoc_go.wasm anydoc.wasm",
+]
+
+[tools]
+"go:golang.org/x/vuln/cmd/govulncheck" = "1.3.0"
+go = "1.27.4"
+golangci-lint = "2.15.0"
+rust = { components = "clippy,rustfmt", targets = "wasm32-wasip1", version = "1.100.1" }

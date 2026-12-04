@@ -1,0 +1,145 @@
+name: Continuous Integration
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+concurrency:
+  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+
+permissions:
+  contents: read
+
+env:
+  MISE_VERSION: '2026.12.2'
+
+jobs:
+  build:
+    name: Build without cgo
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up tools
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: go
+          version: ${{ env.MISE_VERSION }}
+
+      - name: Build for every platform
+        run: |
+          for platform in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
+            echo "Building for $platform"
+            GOOS="${platform%/*}" GOARCH="${platform#*/}" go build ./...
+          done
+        env:
+          CGO_ENABLED: 0
+
+  quality:
+    name: Quality checks
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up tools
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: go golangci-lint go:golang.org/x/vuln/cmd/govulncheck
+          version: ${{ env.MISE_VERSION }}
+
+      - name: Check formatting
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Lint
+        run: golangci-lint run ./...
+
+      - name: Vet the benchmark
+        run: go vet ./...
+        working-directory: bench
+
+      - name: Lint the benchmark
+        run: golangci-lint run ./...
+        working-directory: bench
+
+      - name: Run tests
+        run: go test -race ./...
+
+      - name: Check vulnerabilities
+        run: govulncheck ./...
+
+  parity:
+    name: Parity with native anydoc
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up tools
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: go rust
+          version: ${{ env.MISE_VERSION }}
+
+      - name: Check the native harness's formatting
+        run: cargo fmt --check
+        working-directory: bench/native
+
+      - name: Run Clippy on the native harness
+        run: cargo clippy --locked --release -- -D warnings
+        working-directory: bench/native
+
+      - name: Compare the output with native anydoc
+        run: mise run parity
+
+  wasm:
+    name: WebAssembly module
+
+    # The module's bytes depend on the build host's platform, so the check
+    # rebuilds it on the platform that builds the committed module.
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up tools
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: rust
+          version: ${{ env.MISE_VERSION }}
+
+      - name: Check the shim's formatting
+        run: cargo fmt --check
+        working-directory: wasm
+
+      - name: Run Clippy on the shim
+        run: cargo clippy --locked --release --target wasm32-wasip1 -- -D warnings
+        working-directory: wasm
+
+      - name: Rebuild the module
+        run: mise run wasm
+
+      - name: Check the committed module matches
+        run: git diff --exit-code --stat -- wasm/anydoc.wasm

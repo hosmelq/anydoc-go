@@ -1,0 +1,19 @@
+[package]
+edition = "2024"
+license = "MIT"
+name = "anydoc-go"
+publish = false
+version = "0.0.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+anydoc = "=0.2.5"
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+opt-level = 3
+panic = "abort"
+strip = true
