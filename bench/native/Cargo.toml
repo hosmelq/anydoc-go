@@ -1,0 +1,18 @@
+[package]
+edition = "2024"
+license = "MIT"
+name = "anydoc-native"
+publish = false
+version = "0.0.0"
+
+[dependencies]
+anydoc = "=0.2.5"
+
+# The same release profile as the WebAssembly shim, so the benchmark compares
+# like with like.
+[profile.release]
+codegen-units = 1
+lto = "fat"
+opt-level = 3
+panic = "abort"
+strip = true
